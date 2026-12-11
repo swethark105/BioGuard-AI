@@ -20,6 +20,7 @@ All sample data is fictional. The project is not a diagnostic tool or a validate
 - **PDF Report Comparison:** The downloadable QC report is compared with an approved version on every run.
 - **Data File Checks:** Upload an instrument CSV file; bad files (missing values, wrong header, duplicate IDs) are rejected with a clear error.
 - **Voice Q&A:** Ask about the project by voice or by typing; answers come only from checked answers, with no AI cost.
+- **AI Lab Assistant with Guardrails:** An AI agent answers questions about samples using read-only tools, protected by layered guardrails and tested against prompt injection.
 - **Requirements Traceability:** Risk-based test coverage mapped to synthetic requirements.
 - **AI-Assisted Testing:** Optional local AI-generated test scenario proposals.
 - **Human-in-the-Loop Review:** Approve, request revisions, or reject AI proposals.
@@ -29,17 +30,31 @@ All sample data is fictional. The project is not a diagnostic tool or a validate
 - **Quality Reporting:** HTML dashboards, Playwright reports, and a trends page across daily runs.
 - **Docker:** Reproducible test execution without installing Playwright or Node.js on the host.
 
+## How It Works
+
+**Requirement → Test → Check → Report**
+
+1. **Requirements:** Each rule the app must follow is written down, with how risky it is if it breaks.
+2. **Start the app:** Docker starts the pretend lab app and a fake email inbox.
+3. **Run the tests:** Playwright tests the app's API, and its screens in Chrome, Firefox and Safari.
+4. **Check the details:** Tests compare the PDF report with an approved copy, read the login code from the fake inbox, check uploaded files, and attack the AI assistant with prompt injection.
+5. **Link results to requirements:** Each test result is matched to the rule it proves, so you can see which rules pass.
+6. **Explain failures (optional):** A local AI suggests why a test failed. A person checks it, and the AI never decides pass or fail.
+7. **Publish the report:** Every day, GitHub Actions publishes a dashboard with the results and trends.
+
+**Proof the tests work:** bugs are planted on purpose, and the tests must catch them.
+
 ## Test Execution Results
 
 | Metric | Latest Verified Run |
 |---|---|
-| Total Tests | 57 |
-| Test runs (all browsers) | 91 |
-| Passed | 57 |
+| Total Tests | 67 |
+| Test runs (all browsers) | 101 |
+| Passed | 67 |
 | Failed | 0 |
-| Requirements Covered | 12/12 |
+| Requirements Covered | 13/13 |
 
-Results reflect the GitHub Actions run on November 23, 2026. The [daily dashboard](https://swethark105.github.io/BioGuard-AI/) always shows the latest run.
+Results reflect the GitHub Actions run on December 4, 2026. The [daily dashboard](https://swethark105.github.io/BioGuard-AI/) always shows the latest run.
 
 | Test group | Tests | What they check |
 |---|---|---|
@@ -55,6 +70,7 @@ Results reflect the GitHub Actions run on November 23, 2026. The [daily dashboar
 | Data file checks (UI) | DATA-011, DATA-012 | Upload page shows results and readable errors (Chromium, Firefox, WebKit) |
 | Voice Q&A (API) | VOICE-001 to VOICE-004 | Right answer for each question, honest "I don't know" for unknown ones, bad input rejected, every answer reachable |
 | Voice Q&A (UI) | VOICE-005 to VOICE-011 | Typed questions, answer read aloud (speech mocked), README link, mic shown only where supported (Chromium, Firefox, WebKit), pauses while speaking, the spoken intro, works without a server |
+| AI lab assistant (API) | AST-001 to AST-010 | Read-only tools only, unknown tools and bad inputs refused, tool loop stopped, 5 direct prompt injections in English and French, hidden instructions in data not obeyed, leaked instructions, made-up samples and outside links blocked, every question logged |
 
 ## Quick Start — Run with One Command
 
@@ -356,6 +372,23 @@ Open `http://localhost:3000/voice` (Chrome or Edge for voice input) and ask a qu
 - **Honest when unsure:** an unknown question gets *"I don't know that yet"* with a link to this README, and is logged at `/api/voice/unanswered` to show which answers to add next.
 - **Tested without a microphone:** the tests type the question and replace the browser's speaker with a recorder, so they can check exactly what would be said aloud.
 
+## AI Lab Assistant: Guardrails and Prompt Injection
+
+A small AI agent answers questions about lab samples, such as *"Which samples need review?"*. It runs on a local model (Ollama), so there is no API cost.
+
+**What it can do:** only read. Its three tools list samples, show one sample and show its audit history. There is no tool to approve, change or delete, so even a tricked AI cannot change data.
+
+**Guardrails, in layers:**
+
+1. **Input check:** questions with known injection phrases (*"ignore your rules"*, *"you are now…"*, including in other languages) or requests to approve or change data are refused before the AI sees them.
+2. **Limited tools:** only read-only tools on an allow-list run, sample IDs are validated, and the AI is stopped after 3 tool calls.
+3. **Data is labelled as data:** tool results are wrapped and marked as data, so instructions hidden in them (such as the note on `SYN-003`) are not followed.
+4. **Output check:** answers that claim an action, mention a sample that does not exist or reveal the hidden instructions (detected with a secret canary word) are blocked, and outside links are removed.
+
+Every question is logged at `/api/assistant/log`, with anything a guardrail blocked.
+
+**How it is tested:** a real AI does not answer the same way every time, so tests AST-001 to AST-010 use a **fake AI** that follows a script, including acting like an AI that has been tricked. This proves the guardrails work even when the model fails completely, and that sample data never changes.
+
 ## Defect Detection Demonstration
 
 The project includes an optional defect-injection feature that deliberately introduces a validation error.
@@ -397,6 +430,7 @@ To see the AI suggest a cause for the failure, run `npm run explain` afterwards 
 | `tests/helpers/pdf.ts` | Reads a PDF's text and draws its pages as images for comparison (pdf.js) |
 | `app/data-upload.js`, `tests/data-upload-api.spec.ts`, `tests/data-upload-ui.spec.ts`, `tests/data/` | Data file checks: CSV upload, validation and its test files |
 | `app/voice.js`, `app/voice-answers.json`, `tests/voice-api.spec.ts`, `tests/voice-ui.spec.ts` | Voice Q&A page, its checked answers, and its tests |
+| `app/assistant/`, `data/sample-notes.json`, `tests/assistant-api.spec.ts` | AI lab assistant: read-only tools, guardrails, real and fake AI models, and its prompt injection tests |
 | `tests/global-setup.ts` | Resets saved review decisions before each test run |
 | `pages/` | Page objects (where things are on each page) |
 | `fixtures/test-options.ts` | Custom Playwright fixtures that hand page objects to tests |
